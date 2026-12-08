@@ -1,6 +1,7 @@
 import streamDeck from "@elgato/streamdeck";
 
-import { adoptLocalDevice, describeError, library, onDeviceStatus, player, type Playback } from "./api";
+import { adoptLocalDevice, artUrl, describeError, library, onDeviceStatus, player, queue, type Playback, type Track } from "./api";
+import { prefetchArt } from "../render";
 import { isLoggedIn, NotLoggedInError, onAuthChanged } from "./auth";
 import { t } from "../i18n";
 
@@ -15,6 +16,20 @@ export type PlayerState = {
 };
 
 type Listener = (s: PlayerState) => void;
+
+/** Cover sizes drawn for the current track (play key, playback dial), prefetched for the next one. */
+const COVER_SIZES = [300, 64];
+/** How long an optimistic skip wins over polls that still report the old track. */
+const SKIP_HOLD_MS = 3000;
+
+/**
+ * What a skip in `dir` will show: the next queued track, the previously played one, or "restart"
+ * (previous after 3 s starts the track over). Undefined when it can't be predicted. Exported for tests.
+ */
+export function predictSkip(progress: number, dir: 1 | -1, upNext?: Track, previous?: Track): Track | "restart" | undefined {
+	if (dir < 0) return progress > 3000 ? "restart" : previous;
+	return upNext;
+}
 
 /** Poll intervals (ms). Faster right after the user touches something, slower when idle. */
 export const POLL = {
@@ -50,6 +65,14 @@ class PlayerStore {
 	private lastActivity = 0;
 	private inFlight = false;
 	private likedFor?: string;
+	/** The track Spotify will play next, and the one played before the current track. */
+	private upNext?: Track;
+	private previous?: Track;
+	/** The last track Spotify itself reported. */
+	private confirmed?: Track;
+	private queueFor?: string;
+	/** After an optimistic skip: ignore polls that still show `from` until `until`. */
+	private hold?: { from: string; until: number };
 	/** Shown instead of "no device" while the local app is being started. */
 	private deviceStatus?: string;
 
@@ -89,6 +112,41 @@ class PlayerStore {
 		this.emit();
 	}
 
+	/**
+	 * Shows the track a skip will land on right away, before Spotify confirms it. Polls that still
+	 * report the old track are ignored for a moment so the display doesn't jump back.
+	 */
+	skip(dir: 1 | -1): void {
+		const pb = this.state.playback;
+		const from = pb?.item;
+		if (!pb || !from) return;
+		const next = predictSkip(this.progress(), dir, this.upNext, this.previous);
+		if (!next) return;
+		this.patch((s) => {
+			s.playback!.progress_ms = 0;
+			s.fetchedAt = Date.now();
+			if (next === "restart") return;
+			s.playback!.item = next;
+			s.liked = undefined;
+		});
+		if (next === "restart") return;
+		this.hold = { from: from.uri, until: Date.now() + SKIP_HOLD_MS };
+		// Unknown until Spotify reports the new queue.
+		this.upNext = undefined;
+	}
+
+	/** Loads what plays next and prefetches its cover. */
+	private loadUpNext(uri: string): void {
+		this.queueFor = uri;
+		queue()
+			.then(({ queue: q }) => {
+				if (this.queueFor !== uri) return;
+				this.upNext = q[0];
+				prefetchArt(COVER_SIZES.map((px) => artUrl(this.upNext, px)));
+			})
+			.catch(() => undefined);
+	}
+
 	/** Re-fetch shortly (after a command, Spotify needs a moment to reflect it). */
 	refreshSoon(delay = 500): void {
 		this.schedule(delay, true);
@@ -122,6 +180,19 @@ class PlayerStore {
 				return;
 			}
 			const playback = (await player.get()) ?? undefined;
+			const uri = playback?.item?.uri;
+			if (this.hold && Date.now() < this.hold.until && uri === this.hold.from) {
+				// Spotify hasn't switched yet; keep showing the optimistic track and ask again soon.
+				this.schedule(300, true);
+				return;
+			}
+			this.hold = undefined;
+			if (uri && uri !== this.confirmed?.uri) {
+				// The track changed: remember the one before it and look up what plays next.
+				if (this.confirmed) this.previous = this.confirmed;
+				this.confirmed = playback!.item!;
+				this.loadUpNext(uri);
+			}
 			if (!playback) {
 				adoptLocalDevice()
 					.then((adopted) => adopted && this.refreshSoon(800))

@@ -2,6 +2,7 @@ import { action, type DialDownEvent, type DialRotateEvent, type DialUpEvent, typ
 import type { JsonObject } from "@elgato/utils";
 import type { Action } from "@elgato/streamdeck";
 
+import { Accel } from "../accel";
 import { artOrLoading, DIM, glyph, GREEN, iconSvg, prefetchArt } from "../render";
 import {
 	albums,
@@ -308,6 +309,7 @@ export class ExplorerDial extends PlayerAction {
 	 * while pressing can't change it) and the long-press timer.
 	 */
 	private holds = new Map<string, { timer: NodeJS.Timeout; frame: Frame; item?: Item }>();
+	private accel = new Accel();
 	/** Short confirmation shown on the bottom line, per action. */
 	private toasts = new Map<string, { text: string; until: number }>();
 
@@ -415,7 +417,7 @@ export class ExplorerDial extends PlayerAction {
 		const n = this.nav(ev.action.id);
 		const f = n.stack[n.stack.length - 1];
 		if (!f.items.length) return;
-		f.cursor = Math.max(0, Math.min(f.items.length - 1, f.cursor + ev.payload.ticks));
+		f.cursor = Math.max(0, Math.min(f.items.length - 1, f.cursor + this.accel.ticks(ev.payload.ticks, f.items.length)));
 		n.lastTouched = Date.now();
 		void this.render(ev.action, store.state);
 	}

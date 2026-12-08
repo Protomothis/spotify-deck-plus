@@ -2,7 +2,8 @@ import { action, type DialDownEvent, type DialRotateEvent, type DialUpEvent, typ
 import type { JsonObject } from "@elgato/utils";
 import type { Action } from "@elgato/streamdeck";
 
-import { DIM, fetchArt, glyph, GREEN, iconSvg } from "../render";
+import { Accel } from "../accel";
+import { artOrLoading, DIM, glyph, GREEN, iconSvg, prefetchArt } from "../render";
 import {
 	albums,
 	artistLine,
@@ -66,6 +67,9 @@ const IDLE_MS = 6000;
 const CACHE_MS = 5 * 60_000;
 const scopeMsg = () => t("scopeMissing");
 const BLANK = iconSvg("", "#000000");
+const THUMB_LOADING = iconSvg(glyph.disc, DIM);
+/** Covers fetched ahead of the cursor in each direction. */
+const PREFETCH = 4;
 const LAYOUT_TWO = "layouts/explorer.json";
 const LAYOUT_SOLO = "layouts/explorer-solo.json";
 
@@ -305,6 +309,7 @@ export class ExplorerDial extends PlayerAction {
 	 * while pressing can't change it) and the long-press timer.
 	 */
 	private holds = new Map<string, { timer: NodeJS.Timeout; frame: Frame; item?: Item }>();
+	private accel = new Accel();
 	/** Short confirmation shown on the bottom line, per action. */
 	private toasts = new Map<string, { text: string; until: number }>();
 
@@ -391,7 +396,10 @@ export class ExplorerDial extends PlayerAction {
 		const cur = f.items[f.cursor];
 		// Menu entries and "play all" have one line centred on the icon; tracks stack title + artist.
 		await this.layout(a, cur.subtitle ? LAYOUT_TWO : LAYOUT_SOLO);
-		const thumb = (cur.image && (await fetchArt(cur.image))) || (cur.icon ? iconSvg(cur.icon, isNow(cur) ? GREEN : "#ffffff") : BLANK);
+		// Never wait for a cover: text moves with the dial, the cover follows when it arrives.
+		const thumb =
+			artOrLoading(cur.image, THUMB_LOADING, () => void this.render(a, store.state)) || (cur.icon ? iconSvg(cur.icon, isNow(cur) ? GREEN : "#ffffff") : BLANK);
+		prefetchArt(f.items.slice(Math.max(0, f.cursor - PREFETCH), f.cursor + PREFETCH + 1).map((x) => x.image));
 		return this.feedback(a, {
 			thumb,
 			header,
@@ -409,7 +417,7 @@ export class ExplorerDial extends PlayerAction {
 		const n = this.nav(ev.action.id);
 		const f = n.stack[n.stack.length - 1];
 		if (!f.items.length) return;
-		f.cursor = Math.max(0, Math.min(f.items.length - 1, f.cursor + ev.payload.ticks));
+		f.cursor = Math.max(0, Math.min(f.items.length - 1, f.cursor + this.accel.ticks(ev.payload.ticks, f.items.length)));
 		n.lastTouched = Date.now();
 		void this.render(ev.action, store.state);
 	}

@@ -32,6 +32,7 @@ export class PreviousKey extends PlayerAction {
 		return this.image(a, keyImage({ glyph: glyph.prev, color: s.playback ? "#ffffff" : DIM }));
 	}
 	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
+		store.skip(-1);
 		await this.run(ev.action, () => player.previous());
 	}
 }
@@ -42,6 +43,7 @@ export class NextKey extends PlayerAction {
 		return this.image(a, keyImage({ glyph: glyph.next, color: s.playback ? "#ffffff" : DIM }));
 	}
 	override async onKeyDown(ev: KeyDownEvent): Promise<void> {
+		store.skip(1);
 		await this.run(ev.action, () => player.next());
 	}
 }

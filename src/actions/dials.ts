@@ -1,6 +1,7 @@
 import type { JsonObject } from "@elgato/utils";
 import { action, type Action, type DialDownEvent, type DialRotateEvent, type TouchTapEvent } from "@elgato/streamdeck";
 
+import { Accel } from "../accel";
 import { artBackground, DIM, fetchArt, fmtTime, glyph, GREEN, iconSvg } from "../render";
 import { artistLine, artUrl, library, me, player, playlists, type ListEntry } from "../spotify/api";
 import { command, store, type PlayerState } from "../spotify/store";
@@ -78,6 +79,7 @@ export class PlaybackDial extends PlayerAction {
 
 	/** Tap: next track. Long touch: previous track. */
 	override async onTouchTap(ev: TouchTapEvent): Promise<void> {
+		store.skip(ev.payload.hold ? -1 : 1);
 		await command(() => (ev.payload.hold ? player.previous() : player.next()), alert(ev.action));
 	}
 }
@@ -191,6 +193,7 @@ const BROWSE_IDLE_MS = 6000;
  * the currently playing entry while idle, and plays the selected entry on press.
  */
 abstract class ListDial extends PlayerAction {
+	private accel = new Accel();
 	protected override marqueeMs = 400;
 	protected data: ListData = { header: "", entries: [], loadedAt: 0 };
 	private cursors = new Map<string, Cursor>();
@@ -261,7 +264,7 @@ abstract class ListDial extends PlayerAction {
 	override onDialRotate(ev: DialRotateEvent): void {
 		if (!this.data.entries.length) return;
 		const c = this.cursor(ev.action.id);
-		c.index = Math.max(0, Math.min(this.data.entries.length - 1, c.index + ev.payload.ticks));
+		c.index = Math.max(0, Math.min(this.data.entries.length - 1, c.index + this.accel.ticks(ev.payload.ticks, this.data.entries.length)));
 		c.lastTouched = Date.now();
 		void this.render(ev.action, store.state);
 	}

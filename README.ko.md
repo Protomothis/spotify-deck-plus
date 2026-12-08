@@ -13,6 +13,8 @@ Spotify 가 꺼져 있어도 그냥 재생을 누르세요.
 [![CI](https://github.com/Protomothis/spotify-deck-plus/actions/workflows/ci.yml/badge.svg)](https://github.com/Protomothis/spotify-deck-plus/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
+<img src="docs/deck.png" width="560" alt="Stream Deck + 에서 실행 중인 Spotify Deck+">
+
 [English](README.md) · **한국어** · [日本語](README.ja.md)
 
 </div>
